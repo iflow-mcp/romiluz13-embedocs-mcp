@@ -1,5 +1,37 @@
 import { AdvancedSemanticChunker } from '../src/core/semantic-chunker';
 
+// Ensure env var present to satisfy EmbeddingService constructor
+process.env.VOYAGE_API_KEY = process.env.VOYAGE_API_KEY || 'test-key';
+
+// Mock axios to avoid real network calls and generate predictable embeddings
+jest.mock('axios', () => {
+  return {
+    __esModule: true,
+    default: {
+      post: jest.fn((url: string, data: any) => {
+        // Contextualized embeddings endpoint
+        if (url.endsWith('/contextualizedembeddings')) {
+          const texts: string[] = Array.isArray(data?.inputs?.[0]) ? data.inputs[0] : [];
+          const embeddings = texts.map(() => ({ embedding: new Array(1024).fill(0.01) }));
+          return Promise.resolve({ data: { data: [{ data: embeddings }] } });
+        }
+        // Regular embeddings endpoint
+        if (url.endsWith('/embeddings')) {
+          const texts: string[] = Array.isArray(data?.input) ? data.input : [];
+          const embeddings = texts.map(() => ({ embedding: new Array(1024).fill(0.01) }));
+          return Promise.resolve({ data: { data: embeddings } });
+        }
+        // Rerank endpoint
+        if (url.endsWith('/rerank')) {
+          const n = Math.min((data?.documents?.length || 1), data?.top_k || 5);
+          return Promise.resolve({ data: { data: Array.from({ length: n }, (_, i) => ({ index: i, relevanceScore: 1 - i * 0.01 })) } });
+        }
+        return Promise.resolve({ data: {} });
+      })
+    }
+  };
+});
+
 describe('AdvancedSemanticChunker', () => {
   let chunker: AdvancedSemanticChunker;
   

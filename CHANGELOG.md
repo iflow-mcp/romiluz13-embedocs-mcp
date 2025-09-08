@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.5.0] - 2025-09-08
+
+### ✨ Major Features
+- Bright Data–powered website ingestion (sitemap + BFS) from a single root URL
+- Optional Web Unlocker API support (token + zone) and proxy fallback
+- “Official Website” tab in setup UI: paste docs URL and index entire site
+
+### 🔧 Improvements
+- Dynamic Progress UI: shows actual repo count and products from metadata/DB
+- New `mongodb-fetch-full-context` tool in MCP manifest; schemas synced to server
+- Minimal `embedocs-status` CLI and MCP status tool for health checks
+- Version alignment and repo/homepage links fixed
+
+### 🧱 Internals
+- Added `src/webcrawl/brightdata.ts` (discovery, fetch, extraction)
+- Indexer routes `type: 'website'` sources through website pipeline
+- Coordinator + server APIs for testing Voyage, MongoDB, Bright Data
+
+### 🛡️ Safety
+- `.env` stays local (gitignored); `files` exclude sensitive files from npm
+- `.repos/` metadata gitignored; no default repos hardcoded
+
+### 🧪 Tests
+- Chunker tests mock axios to avoid network; stable CI
+
+### ⚠️ Notes
+- First website run may take time while search indexes confirm READY
+- Use API token + zone (preferred) or proxy creds in the UI (Step 1)
+
 ## [1.4.0] - 2025-08-21
 
 ### 🚨 BREAKING CHANGE

@@ -27,7 +27,7 @@ class EmbedocsMCP {
     this.server = new Server(
       {
         name: 'embedocs-mcp',
-        version: '1.0.0', // Universal repository embedding system
+        version: '1.5.0', // Universal repository embedding system
       },
       {
         capabilities: {

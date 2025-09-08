@@ -119,6 +119,22 @@ app.post('/api/test-voyage', async (req, res) => {
   }
 });
 
+// Test Bright Data proxy configuration
+app.post('/api/test-brightdata', async (req, res) => {
+  try {
+    const { apiToken, zone, proxyHost, proxyPort, proxyUser, proxyPass } = req.body || {};
+    if (!apiToken && !proxyPass) {
+      return res.status(400).json({ success: false, message: 'Provide either API token+zone or proxy password' });
+    }
+
+    const result = await coordinator.testBrightData({ apiToken, zone, proxyHost, proxyPort, proxyUser, proxyPass });
+    return res.json(result);
+  } catch (error) {
+    console.error('Bright Data test error:', error);
+    return res.status(500).json({ success: false, message: 'Server error testing Bright Data proxy' });
+  }
+});
+
 // Validate GitHub repository
 app.post('/api/validate-repo', async (req, res) => {
   try {
@@ -137,6 +153,25 @@ app.post('/api/validate-repo', async (req, res) => {
     return res.status(500).json({ 
       success: false, 
       message: error instanceof Error ? error.message : 'Server error validating repository' 
+    });
+  }
+});
+
+// Validate Website root (official docs URL)
+app.post('/api/validate-website', async (req, res) => {
+  try {
+    const { url } = req.body;
+    if (!url) {
+      return res.status(400).json({ success: false, message: 'Website URL is required' });
+    }
+
+    const result = await coordinator.validateWebsiteRepo(url);
+    return res.json(result);
+  } catch (error) {
+    console.error('Website validation error:', error);
+    return res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Server error validating website'
     });
   }
 });
@@ -217,7 +252,8 @@ app.post('/api/start-indexing', async (req, res) => {
     coordinator.startIndexing({ 
       credentials: {
         mongodbUri: credentials.mongoUri,
-        voyageKey: credentials.voyageKey
+        voyageKey: credentials.voyageKey,
+        brightData: credentials.brightData || undefined
       }, 
       repositories 
     })
@@ -519,7 +555,7 @@ app.listen(PORT, () => {
   // Open browser automatically to setup page (non-blocking)
   setTimeout(() => {
     open(`http://localhost:${PORT}/setup`).catch(() => {
-      console.log('Could not auto-open browser. Please visit http://localhost:3000/setup manually.');
+      console.log(`Could not auto-open browser. Please visit http://localhost:${PORT}/setup manually.`);
     });
   }, 1000);
 });

@@ -1058,6 +1058,36 @@
                 </small>
             </div>
 
+            <div class="input-group">
+                <label class="input-label">
+                    <span>🛡️</span>
+                    Bright Data (Optional)
+                </label>
+                <div style="display:grid; grid-template-columns: 2fr 1fr; gap:12px; margin-bottom:10px;">
+                    <input type="password" id="bdApiToken" class="input-field" placeholder="API token (preferred)">
+                    <input type="text" id="bdZone" class="input-field" placeholder="Zone (e.g., mcp_unlocker)">
+                </div>
+                <details style="margin:8px 0;">
+                  <summary style="color: rgba(255,255,255,0.8); cursor:pointer;">Advanced: Proxy credentials</summary>
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin:10px 0;">
+                      <input type="text" id="bdHost" class="input-field" placeholder="Proxy host (e.g., brd.superproxy.io)">
+                      <input type="number" id="bdPort" class="input-field" placeholder="Port (e.g., 33335 or 22225)">
+                  </div>
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
+                      <input type="text" id="bdUser" class="input-field" placeholder="Proxy username (customer-<id>-zone-<zone>)">
+                      <input type="password" id="bdPass" class="input-field" placeholder="Proxy password (API key)">
+                  </div>
+                </details>
+                <small style="color: rgba(255,255,255,0.6); margin-top: 8px; display: block;">
+                    Prefer API token+zone. Proxy mode is available if needed.
+                </small>
+                <button class="test-button" style="margin-top:10px;" onclick="testBrightData()">
+                    <span class="button-text">🧪 Test Bright Data</span>
+                    <span class="loading-spinner hidden"></span>
+                </button>
+                <div id="brightdata-status"></div>
+            </div>
+
             <button class="test-button" onclick="testCredentials()">
                 <span class="button-text">🔍 Test Connection</span>
                 <span class="loading-spinner hidden"></span>
@@ -1084,6 +1114,9 @@
                     <button class="repo-tab" onclick="switchRepoTab('custom')" id="tab-custom">
                         🔗 Custom GitHub
                     </button>
+                    <button class="repo-tab" onclick="switchRepoTab('website')" id="tab-website">
+                        🌐 Official Website
+                    </button>
                 </div>
 
                 <div id="popular-repos" class="repo-content">
@@ -1108,6 +1141,26 @@
                                 <span>🔍 Validate & Add</span>
                             </button>
                         </div>
+                    </div>
+                </div>
+
+                <div id="website-repos" class="repo-content hidden">
+                    <div class="custom-repo">
+                        <div class="custom-repo-header">
+                            <span>🌐</span>
+                            <strong style="color: white;">Add Official Website Docs</strong>
+                            <small style="color: rgba(255,255,255,0.6); margin-left: auto;">Enter root docs URL (we’ll discover all pages)</small>
+                        </div>
+                        <div class="custom-inputs">
+                            <input type="text"
+                                   id="websiteRoot"
+                                   class="input-field"
+                                   placeholder="https://www.mongodb.com/docs/">
+                            <button class="test-button" onclick="validateWebsite()">
+                                <span>🔍 Validate & Add Website</span>
+                            </button>
+                        </div>
+                        <small style="color: rgba(255,255,255,0.6); display:block; margin-top: 10px;">We’ll crawl sitemaps and discover hundreds of docs pages automatically. Uses Bright Data when configured for maximum reach.</small>
                     </div>
                 </div>
             </div>
@@ -1433,6 +1486,11 @@
             // Update content visibility
             document.getElementById('popular-repos').classList.toggle('hidden', tabName !== 'popular');
             document.getElementById('custom-repos').classList.toggle('hidden', tabName !== 'custom');
+            document.getElementById('website-repos').classList.toggle('hidden', tabName !== 'website');
+            
+            document.getElementById('tab-popular').classList.toggle('active', tabName === 'popular');
+            document.getElementById('tab-custom').classList.toggle('active', tabName === 'custom');
+            document.getElementById('tab-website').classList.toggle('active', tabName === 'website');
         }
 
         // Render repository cards
@@ -1601,6 +1659,52 @@
             return true;
         }
 
+        // Test Bright Data proxy
+        async function testBrightData() {
+            const apiToken = document.getElementById('bdApiToken').value.trim();
+            const zone = document.getElementById('bdZone').value.trim();
+
+            const host = document.getElementById('bdHost').value.trim() || 'brd.superproxy.io';
+            const port = Number(document.getElementById('bdPort').value.trim() || '22225');
+            const user = document.getElementById('bdUser').value.trim();
+            const pass = document.getElementById('bdPass').value.trim();
+
+            if (!apiToken && !pass) {
+                showStatus('brightdata-status', '⚠️ Please enter API token (preferred) or proxy password', 'error');
+                return;
+            }
+
+            const button = event.target.closest('.test-button');
+            const buttonText = button.querySelector('.button-text');
+            const spinner = button.querySelector('.loading-spinner');
+            button.classList.add('loading');
+            buttonText.textContent = '🔄 Testing...';
+            spinner.classList.remove('hidden');
+
+            try {
+                const body = apiToken ? { apiToken, zone } : { proxyHost: host, proxyPort: port, proxyUser: user, proxyPass: pass };
+                const response = await fetch('/api/test-brightdata', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                const result = await response.json();
+                if (!result.success) throw new Error(result.message);
+                showStatus('brightdata-status', '✅ Bright Data connectivity OK', 'success');
+
+                // Save in credentials object for later
+                credentials.brightData = apiToken
+                  ? { apiToken, zone }
+                  : { proxyHost: host, proxyPort: port, proxyUser: user, proxyPass: pass };
+            } catch (e) {
+                showStatus('brightdata-status', `❌ ${e.message}`, 'error');
+            } finally {
+                button.classList.remove('loading');
+                buttonText.textContent = '🧪 Test Bright Data';
+                spinner.classList.add('hidden');
+            }
+        }
+
         // Validate custom repository
         async function validateCustomRepo() {
             const repoUrl = document.getElementById('customRepo').value.trim();
@@ -1643,6 +1747,43 @@
                 
             } catch (error) {
                 showStatus('repo-status', `❌ ${error.message}`, 'error');
+            }
+        }
+
+        // Validate website docs root
+        async function validateWebsite() {
+            const url = document.getElementById('websiteRoot').value.trim();
+            if (!url) {
+                showStatus('repo-status', '⚠️ Please enter a website docs URL', 'error');
+                return;
+            }
+            try {
+                showStatus('repo-status', '🔍 Validating website...', 'info');
+                const response = await fetch('/api/validate-website', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url })
+                });
+                const result = await response.json();
+                if (!result.success) {
+                    throw new Error(result.message);
+                }
+                const siteRepo = { ...result.repo, custom: true };
+
+                // Prevent duplicates
+                const exists = selectedRepos.find(r => r.repo === siteRepo.repo);
+                if (exists) {
+                    showStatus('repo-status', '⚠️ Website already added', 'error');
+                    return;
+                }
+
+                selectedRepos.push(siteRepo);
+                document.getElementById('websiteRoot').value = '';
+                showStatus('repo-status', `✅ Added ${siteRepo.name}`, 'success');
+                updateSelectionSummary();
+                updateNextButton();
+            } catch (e) {
+                showStatus('repo-status', `❌ ${e.message}`, 'error');
             }
         }
 
@@ -1866,7 +2007,8 @@
                 const setupData = {
                     credentials: {
                         mongoUri: credentials.mongoUri,
-                        voyageKey: credentials.voyageKey
+                        voyageKey: credentials.voyageKey,
+                        brightData: credentials.brightData || undefined
                     },
                     repositories: selectedRepos
                 };

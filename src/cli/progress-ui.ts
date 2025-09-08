@@ -10,6 +10,8 @@ import { MongoClient } from 'mongodb';
 import open from 'open';
 import chalk from 'chalk';
 import boxen from 'boxen';
+import * as fs from 'fs/promises';
+import * as path from 'path';
 
 const app = express();
 const PORT = process.env.EMBEDOCS_PORT || 3333;
@@ -237,7 +239,7 @@ const getHTML = (data: any) => `
         <div class="stat-label">Total Documents</div>
       </div>
       <div class="stat">
-        <div class="stat-value">${data.repoCount}/5</div>
+        <div class="stat-value">${data.repoCount}</div>
         <div class="stat-label">Repositories</div>
       </div>
       <div class="stat">
@@ -276,48 +278,49 @@ app.get('/', async (_req, res) => {
     const collection = db.collection('documents');
     
     const totalDocs = await collection.countDocuments();
-    const products = await collection.distinct('product');
-    
-    // Get counts per product
-    const repoCounts: any = {};
-    for (const product of products) {
-      repoCounts[product] = await collection.countDocuments({ product });
+
+    // Attempt to read configured repositories from .repos/metadata.json
+    let configuredRepos: Array<{ product: string; name: string; repo?: string }>
+      = [];
+    try {
+      const metadataPath = path.join(process.cwd(), '.repos', 'metadata.json');
+      const metadataRaw = await fs.readFile(metadataPath, 'utf-8');
+      const metadata = JSON.parse(metadataRaw);
+      if (Array.isArray(metadata.repositories)) {
+        configuredRepos = metadata.repositories.map((r: any) => ({
+          product: r.product,
+          name: r.name || r.product,
+          repo: r.repo
+        }));
+      }
+    } catch (_) {
+      // No metadata file; fallback to products in DB
+      const products = await collection.distinct('product');
+      configuredRepos = products.map((p: string) => ({ product: p, name: p }));
     }
-    
-    // Expected repos (updated with actual counts from our test)
-    const expectedRepos = [
-      { id: 'docs', name: 'Repository Documents', icon: '📚', expected: 9800 },
-      { id: 'genai', name: 'GenAI Showcase (3.9k⭐)', icon: '🤖', expected: 40 },
-      { id: 'rag', name: 'MongoDB Chatbot (RAG)', icon: '💬', expected: 61 },
-      { id: 'tutorials', name: 'Vector Search Notebooks', icon: '📓', expected: 3 },
-      { id: 'agents', name: 'Multimodal AI Agents', icon: '🧪', expected: 2 }
-    ];
-    
-    const repos = expectedRepos.map(repo => ({
-      ...repo,
-      count: repoCounts[repo.id] || 0
-    }));
-    
-    const expectedTotal = 10596; // Correct count from 5 repositories combined
-    const progress = Math.min(100, Math.round((totalDocs / expectedTotal) * 100));
-    const isComplete = progress >= 100;
-    
-    // More accurate time estimation based on Voyage AI rate limits
-    const docsPerMinute = 60; // Conservative: 1 doc/second due to batching + rate limits
-    const remaining = Math.max(0, expectedTotal - totalDocs);
-    const minutesLeft = Math.ceil(remaining / docsPerMinute);
-    const estimatedTime = isComplete ? 'Complete!' : 
-      minutesLeft > 120 ? `${Math.floor(minutesLeft/60)}h ${minutesLeft%60}m` : 
-      minutesLeft > 60 ? `${Math.floor(minutesLeft/60)}h ${minutesLeft%60}m` :
-      `${minutesLeft} min`;
-    
+
+    // Build repo list with counts
+    const reposWithCounts = [] as Array<{ icon: string; name: string; count: number }>;
+    let indexedRepos = 0;
+    for (const r of configuredRepos) {
+      const count = await collection.countDocuments({ product: r.product });
+      if (count > 0) indexedRepos++;
+      reposWithCounts.push({ icon: '📦', name: r.name, count });
+    }
+
+    // Progress based on repos that have any documents indexed
+    const repoCount = configuredRepos.length;
+    const progress = repoCount > 0 ? Math.round((indexedRepos / repoCount) * 100) : (totalDocs > 0 ? 100 : 0);
+    const isComplete = repoCount > 0 ? indexedRepos === repoCount : totalDocs > 0;
+    const estimatedTime = isComplete ? 'Complete!' : '—';
+
     const data = {
       totalDocs,
-      repoCount: products.length,
+      repoCount,
       progress,
       isComplete,
       estimatedTime,
-      repos
+      repos: reposWithCounts
     };
     
     res.send(getHTML(data));

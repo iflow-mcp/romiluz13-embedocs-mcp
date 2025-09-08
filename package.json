@@ -1,6 +1,6 @@
 {
   "name": "embedocs-mcp",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Transform any GitHub repository into searchable vector embeddings. MCP server with smart indexing, voyage-context-3 embeddings, and semantic search for Claude/Cursor IDEs.",
   "type": "module",
   "main": "dist/index.js",
@@ -24,7 +24,7 @@
     "test:embed": "node dist/cli.js test",
     "progress": "node dist/cli/progress-ui.js",
     "web": "node dist/web/launch.js",
-    "status": "node embedocs-status.js",
+    "status": "node dist/cli/status.js",
     "prepublishOnly": "npm run clean && npm run build",
     "clean": "rm -rf dist",
     "lint": "eslint src --ext .ts",
@@ -34,7 +34,8 @@
     "test:chunking": "NODE_OPTIONS='--loader=ts-node/esm' jest tests/*chunker*.test.ts",
     "test:watch": "NODE_OPTIONS='--loader=ts-node/esm' jest --watch",
     "test:coverage": "NODE_OPTIONS='--loader=ts-node/esm' jest --coverage",
-    "test:ci": "NODE_OPTIONS='--loader=ts-node/esm' jest --ci --coverage"
+    "test:ci": "NODE_OPTIONS='--loader=ts-node/esm' jest --ci --coverage",
+    "validate:mcp": "node scripts/validate-mcp.mjs"
   },
   "keywords": [
     "mcp",

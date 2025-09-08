@@ -17,7 +17,7 @@ ENVIRONMENT VARIABLES:
   MONGODB_URI              MongoDB Atlas connection string
   VOYAGE_API_KEY          Voyage AI API key
 
-For more info: https://github.com/romiluz/embedocs-mcp
+For more info: https://github.com/romiluz13/EmbeDocs-MCP
 `);
   process.exit(0);
 }

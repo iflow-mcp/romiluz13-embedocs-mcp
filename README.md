@@ -196,7 +196,9 @@ embedocs setup
 ```bash
 embedocs setup  # or just 'embedocs' on first run
 ```
-- Select from popular repos or add your own custom GitHub repositories
+- Select from popular repos, add your own GitHub repositories, or switch to the
+  "Official Website" tab and paste a docs root URL (e.g., https://www.mongodb.com/docs/).
+- Click "Validate & Add Website" to ingest the entire site (sitemap + discover).
 - Click "Start Indexing" to begin
 - All selected repos are saved for future CLI use
 

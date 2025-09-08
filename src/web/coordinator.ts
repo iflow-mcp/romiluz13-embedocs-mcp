@@ -7,12 +7,21 @@ import { Indexer, IndexingProgress } from '../core/indexer.js';
 import { EmbeddingService } from '../core/embeddings.js';
 import { StorageService } from '../core/storage.js';
 import { MongoClient } from 'mongodb';
+import { BrightDataCrawler } from '../webcrawl/brightdata.js';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 
 export interface Credentials {
   mongodbUri: string;
   voyageKey: string;
+  brightData?: {
+    apiToken?: string;
+    zone?: string;
+    proxyHost?: string;
+    proxyPort?: number;
+    proxyUser?: string;
+    proxyPass?: string;
+  };
 }
 
 export interface Repository {
@@ -243,6 +252,50 @@ export class WebCoordinator {
   }
 
   /**
+   * Validate a documentation website root URL. Uses Bright Data crawler fetch (proxy-aware) to test reachability
+   * and extract a title. Returns a repository object of type 'website'.
+   */
+  async validateWebsiteRepo(rootUrl: string): Promise<{ success: boolean; repo?: any; message: string }> {
+    try {
+      if (!rootUrl || !/^https?:\/\//i.test(rootUrl)) {
+        return { success: false, message: 'Invalid URL. Provide a full URL starting with http(s)://' };
+      }
+
+      const crawler = new BrightDataCrawler();
+      const { finalUrl, html } = await crawler.fetchHtml(rootUrl, { timeoutMs: 15000 });
+      const page = crawler.extractContent(html, finalUrl);
+      const urlObj = new URL(finalUrl);
+      const host = urlObj.host;
+      const pathPrefix = urlObj.pathname.endsWith('/') ? urlObj.pathname : urlObj.pathname + '/';
+
+      const title = (page.title || host).trim();
+      const id = `website-${host.replace(/[^a-z0-9]+/gi, '-')}`.toLowerCase();
+
+      const repo = {
+        id,
+        type: 'website',
+        name: title,
+        repo: finalUrl,
+        branch: '',
+        icon: '🌐',
+        description: `Website documentation source: ${host}${pathPrefix}`,
+        priority: 5,
+        selected: true,
+        custom: true,
+        category: 'Website',
+        // Provide sensible defaults for discovery filters
+        include: [ `^${finalUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}` ],
+        exclude: [ '\\?q=', '/search\\b', '\\.(xml|json|rss|atom)$' ],
+        maxPages: 1000
+      };
+
+      return { success: true, repo, message: 'Website validated successfully' };
+    } catch (error) {
+      return { success: false, message: error instanceof Error ? error.message : 'Failed to validate website' };
+    }
+  }
+
+  /**
    * Set temporary credentials for the session
    */
   setCredentials(credentials: Credentials): void {
@@ -251,6 +304,16 @@ export class WebCoordinator {
     // Set environment variables for this session
     process.env.MONGODB_URI = credentials.mongodbUri;
     process.env.VOYAGE_API_KEY = credentials.voyageKey;
+
+    if (credentials.brightData) {
+      const bd = credentials.brightData;
+      if (bd.apiToken) process.env.BRIGHTDATA_API_TOKEN = bd.apiToken;
+      if (bd.zone) process.env.BRIGHTDATA_ZONE = bd.zone;
+      if (bd.proxyHost) process.env.BRIGHTDATA_PROXY_HOST = bd.proxyHost;
+      if (bd.proxyPort) process.env.BRIGHTDATA_PROXY_PORT = String(bd.proxyPort);
+      if (bd.proxyUser) process.env.BRIGHTDATA_PROXY_USER = bd.proxyUser;
+      if (bd.proxyPass) process.env.BRIGHTDATA_PROXY_PASS = bd.proxyPass;
+    }
   }
 
   /**
@@ -274,6 +337,10 @@ export class WebCoordinator {
       branch: repo.branch || 'main',
       product: repo.category || repo.id,
       version: 'latest',
+      type: (repo as any).type || undefined,
+      include: (repo as any).include || undefined,
+      exclude: (repo as any).exclude || undefined,
+      maxPages: (repo as any).maxPages || undefined,
       priority: repo.priority || 5,
       description: repo.description,
       icon: repo.icon,
@@ -319,6 +386,10 @@ export class WebCoordinator {
           repo: repo.repo,
           branch: repo.branch,
           product: repo.id,
+          type: (repo as any).type || (repo.custom ? 'github' : 'github'),
+          include: (repo as any).include || undefined,
+          exclude: (repo as any).exclude || undefined,
+          maxPages: (repo as any).maxPages || undefined,
           version: 'latest',
           addedAt: new Date().toISOString(),
           addedBy: 'web-ui',
@@ -429,7 +500,31 @@ export class WebCoordinator {
     return {
       hasMongoUri: !!this.currentCredentials.mongodbUri,
       hasVoyageKey: !!this.currentCredentials.voyageKey,
-      mongoProvider: this.currentCredentials.mongodbUri.includes('atlas') ? 'Atlas' : 'Self-hosted'
+      mongoProvider: this.currentCredentials.mongodbUri.includes('atlas') ? 'Atlas' : 'Self-hosted',
+      hasBrightData: !!this.currentCredentials.brightData && !!this.currentCredentials.brightData.proxyPass
     };
+  }
+
+  /**
+   * Test Bright Data configuration (API token preferred; falls back to proxy)
+   */
+  async testBrightData(bd: NonNullable<Credentials['brightData']>) {
+    try {
+      // Temporarily set env for test
+      if (bd.apiToken) process.env.BRIGHTDATA_API_TOKEN = bd.apiToken;
+      if (bd.zone) process.env.BRIGHTDATA_ZONE = bd.zone as any;
+      if (bd.proxyHost) process.env.BRIGHTDATA_PROXY_HOST = bd.proxyHost;
+      if (bd.proxyPort) process.env.BRIGHTDATA_PROXY_PORT = String(bd.proxyPort);
+      if (bd.proxyUser) process.env.BRIGHTDATA_PROXY_USER = bd.proxyUser;
+      if (bd.proxyPass) process.env.BRIGHTDATA_PROXY_PASS = bd.proxyPass;
+
+      const crawler = new BrightDataCrawler();
+      const target = 'https://www.example.com/';
+      const res = await crawler.fetchHtml(target, { timeoutMs: 15000, zone: bd.zone });
+      const ok = !!res.html && res.html.length > 0;
+      return { success: ok, message: ok ? 'Bright Data proxy works' : 'Empty response via proxy' };
+    } catch (e: any) {
+      return { success: false, message: e?.message || 'Bright Data test failed' };
+    }
   }
 }

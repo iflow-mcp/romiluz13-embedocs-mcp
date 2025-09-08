@@ -11,6 +11,7 @@ import { config } from '../config/index.js';
 import { EmbeddingService } from './embeddings.js';
 import { StorageService, Document } from './storage.js';
 import { AdvancedSemanticChunker } from './semantic-chunker.js';
+import { BrightDataCrawler } from '../webcrawl/brightdata.js';
 
 export interface IndexingProgress {
   current: number;
@@ -107,6 +108,17 @@ export class Indexer {
     let anyRepoWasNew = false;
     
     for (const repo of await this.getRepositories()) {
+      // Detect WEBSITE ingestion (repo string is a URL or explicit type)
+      const isWebsite = (repo as any).type === 'website' || /^https?:\/\//i.test(repo.repo || '');
+      if (isWebsite) {
+        try {
+          console.log(`🌐 Indexing website: ${repo.name} (${repo.repo})`);
+          await this.indexWebsite(repo);
+        } catch (err) {
+          console.warn(`Failed to index website ${repo.name}:`, err);
+        }
+        continue;
+      }
       try {
         const repoPath = path.join('.repos', repo.repo.replace('/', '_'));
         
@@ -345,6 +357,134 @@ export class Indexer {
     }
 
     console.log(`✅ Indexed ${repo.name}: ${processed} files`);
+  }
+
+  /**
+   * Index a documentation website using Bright Data (optional) or direct fetch.
+   * Supports simple discovery + fetch + extraction + chunk + embed + store.
+   */
+  private async indexWebsite(repo: any): Promise<void> {
+    const crawler = new BrightDataCrawler();
+    const rootUrl = repo.repo || repo.rootUrl;
+    if (!rootUrl) {
+      console.warn(`Website entry missing root URL: ${repo.name}`);
+      return;
+    }
+
+    this.updateProgress({ phase: 'scanning', currentRepo: repo.name, current: 0, total: 0 });
+
+    // Discover URLs (domain-scoped). Allow includes/excludes from repo config if provided
+    const include: RegExp[] = Array.isArray(repo.include)
+      ? repo.include.map((p: string) => new RegExp(p)) : [];
+    const exclude: RegExp[] = Array.isArray(repo.exclude)
+      ? repo.exclude.map((p: string) => new RegExp(p)) : [/\/search\b/i, /\.(xml|json|rss|atom)$/i];
+    const maxPages = Number(repo.maxPages || 500);
+
+    const urls = await crawler.discover(rootUrl, {
+      maxPages,
+      includePatterns: include,
+      excludePatterns: exclude,
+      sameHostOnly: true,
+    });
+
+    if (!urls.length) {
+      console.log(`ℹ️ No URLs discovered for ${repo.name} at ${rootUrl}`);
+      return;
+    }
+
+    console.log(`🌐 Discovered ${urls.length} pages for ${repo.name}`);
+
+    // Fetch + extract in controlled batches
+    let processed = 0;
+    const total = urls.length;
+    const pageBatchSize = 10;
+
+    for (let i = 0; i < urls.length; i += pageBatchSize) {
+      const batchUrls = urls.slice(i, i + pageBatchSize);
+
+      this.updateProgress({ phase: 'processing', currentRepo: repo.name, current: processed, total });
+
+      // Fetch pages
+      const pageResults: { url: string; title: string; text: string }[] = [];
+      await Promise.all(batchUrls.map(async (u) => {
+        try {
+          const { finalUrl, html } = await crawler.fetchHtml(u, { timeoutMs: 20000 });
+          const page = crawler.extractContent(html, finalUrl);
+          if (page.text && page.text.length > 50) {
+            pageResults.push({ url: finalUrl, title: page.title || finalUrl, text: page.text });
+          }
+        } catch (e) {
+          // Ignore failures for individual pages
+        }
+      }));
+
+      // Chunk and prepare documents
+      const documents: any[] = [];
+      for (const page of pageResults) {
+        const chunks = await this.advancedChunker.chunkContent(page.text, 'interquartile');
+        const metrics = this.advancedChunker.getMetrics();
+        console.log(`📊 Chunked ${page.title}: ${chunks.length} chunks, avg size ${Math.round(metrics.averageChunkSize)}`);
+
+        chunks.forEach((chunk, idx) => {
+          const docId = `${repo.product}_${repo.version}_${createHash('md5').update(page.url + '#' + idx + ':' + chunk).digest('hex').substring(0, 8)}`;
+          documents.push({
+            documentId: docId,
+            content: chunk.trim(),
+            title: page.title,
+            product: repo.product,
+            version: repo.version || 'latest',
+            metadata: {
+              url: page.url,
+              chunkIndex: idx,
+              site: new URL(page.url).host,
+              contentType: 'docs-web'
+            }
+          });
+        });
+      }
+
+      if (documents.length > 0) {
+        this.updateProgress({ phase: 'embedding', currentRepo: repo.name, current: processed, total });
+
+        // Embed in small batches
+        const embeddingBatchSize = 8;
+        const allEmbeddings: any[] = [];
+        for (let j = 0; j < documents.length; j += embeddingBatchSize) {
+          const docBatch = documents.slice(j, j + embeddingBatchSize);
+          const texts = docBatch.map(d => d.content);
+          try {
+            const embeddings = await this.embeddingService.embedDocuments(texts);
+            allEmbeddings.push(...embeddings);
+          } catch (err) {
+            console.warn(`Embedding batch failed (${j}-${j + embeddingBatchSize}):`, err);
+            for (let k = 0; k < docBatch.length; k++) {
+              allEmbeddings.push({
+                embedding: new Array(config.embedding.dimensions).fill(0),
+                normalized: new Array(config.embedding.dimensions).fill(0),
+                dimensions: config.embedding.dimensions,
+                model: 'failed'
+              });
+            }
+          }
+        }
+
+        // Upsert
+        const enrichedDocs = documents.map((doc, idx) => ({
+          ...doc,
+          embedding: allEmbeddings[idx].normalized,
+          embeddingModel: allEmbeddings[idx].model,
+          embeddingDimensions: allEmbeddings[idx].dimensions,
+          indexedAt: new Date()
+        }));
+
+        this.updateProgress({ phase: 'storing', currentRepo: repo.name, current: processed, total });
+        await this.storageService.upsertDocuments(enrichedDocs);
+      }
+
+      processed += batchUrls.length;
+    }
+
+    console.log(`✅ Indexed website ${repo.name}: ${processed} pages processed`);
   }
   
   /**

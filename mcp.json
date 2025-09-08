@@ -1,17 +1,17 @@
 {
   "name": "embedocs-mcp",
-  "version": "1.0.0",
+  "version": "1.5.0",
   "description": "Transform any GitHub repository into an intelligent knowledge base for AI assistants.",
   "author": "Rom Iluz",
   "license": "MIT",
   "runtime": "node",
   "main": "dist/index.js",
-  "repository": "https://github.com/romiluz/embedocs-mcp",
-  "homepage": "https://github.com/romiluz/embedocs-mcp#readme",
+  "repository": "https://github.com/romiluz13/EmbeDocs-MCP",
+  "homepage": "https://github.com/romiluz13/EmbeDocs-MCP#readme",
   "tools": [
     {
       "name": "mongodb-search",
-      "description": "Search indexed repositories using semantic search",
+      "description": "PRIMARY search tool. RRF hybrid (vector + keyword). Always fetch full context after using this.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -21,15 +21,10 @@
           },
           "limit": {
             "type": "number",
-            "description": "Maximum results to return",
-            "default": 5
-          },
-          "products": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Filter by specific products (e.g., ['manual', 'pymongo'])"
+            "description": "Number of results to return",
+            "default": 5,
+            "minimum": 1,
+            "maximum": 20
           }
         },
         "required": ["query"]
@@ -37,44 +32,65 @@
     },
     {
       "name": "mongodb-mmr-search",
-      "description": "Advanced search with maximum marginal relevance",
+      "description": "ADVANCED search for diversity (MMR). Use when you need multiple different perspectives.",
       "parameters": {
         "type": "object",
         "properties": {
-          "concept": {
+          "query": {
             "type": "string",
-            "description": "MongoDB concept to explain"
+            "description": "Natural language search query"
           },
-          "depth": {
-            "type": "string",
-            "enum": ["beginner", "intermediate", "advanced"],
-            "description": "Level of detail",
-            "default": "intermediate"
+          "limit": {
+            "type": "number",
+            "description": "Number of diverse results to return",
+            "default": 5,
+            "minimum": 1,
+            "maximum": 20
+          },
+          "fetchK": {
+            "type": "number",
+            "description": "Initial candidates considered for diversity optimization",
+            "default": 20,
+            "minimum": 5,
+            "maximum": 50
+          },
+          "lambdaMult": {
+            "type": "number",
+            "description": "Relevance vs diversity balance: 1.0=relevance, 0.0=diversity",
+            "default": 0.7,
+            "minimum": 0.0,
+            "maximum": 1.0
           }
         },
-        "required": ["concept"]
+        "required": ["query"]
+      }
+    },
+    {
+      "name": "mongodb-fetch-full-context",
+      "description": "Fetch COMPLETE file content by filename/product. Always use after search.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "description": "Exact filename from search results (title)"
+          },
+          "product": {
+            "type": "string",
+            "description": "Product/repository identifier from search results"
+          },
+          "removeOverlap": {
+            "type": "boolean",
+            "description": "Remove overlapping content between chunks",
+            "default": true
+          }
+        },
+        "required": ["filename", "product"]
       }
     },
     {
       "name": "mongodb-status",
-      "description": "Get system and database status",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "content": {
-            "type": "string",
-            "description": "Content to find similar documents for"
-          },
-          "limit": {
-            "type": "number",
-            "description": "Maximum results to return",
-            "default": 5
-          }
-        },
-        "required": ["content"]
-      }
-    },
-    {
+      "description": "System health and configuration status.",
       "parameters": {
         "type": "object",
         "properties": {}
