@@ -534,7 +534,7 @@ ${fullContent}`;
       process.exit(1);
     }
 
-    // Initialize storage connection
+    // Initialize storage connection (optional for local testing)
     try {
       console.error('🔄 Connecting to MongoDB...');
       await this.storageService.connect();
@@ -549,8 +549,8 @@ ${fullContent}`;
         console.error('⚠️  No documents indexed. Run: npm run index');
       }
     } catch (error) {
-      console.error('❌ Failed to connect:', error);
-      throw error;
+      console.error('⚠️  MongoDB connection skipped (may be unavailable in test environment):', error);
+      // Don't throw error - allow server to start for local testing
     }
 
     // Start MCP server

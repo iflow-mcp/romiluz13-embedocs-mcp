@@ -1,16 +1,11 @@
 {
-  "name": "embedocs-mcp",
+  "name": "@iflow-mcp/romiluz13-embedocs-mcp",
   "version": "1.5.0",
   "description": "Transform any GitHub repository into searchable vector embeddings. MCP server with smart indexing, voyage-context-3 embeddings, and semantic search for Claude/Cursor IDEs.",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
-    "embedocs-mcp": "bin/embedocs-mcp",
-    "embedocs-index": "bin/embedocs-index",
-    "embedocs-setup": "bin/embedocs-setup",
-    "embedocs-progress": "bin/embedocs-progress",
-    "embedocs-status": "bin/embedocs-status",
-    "embedocs": "bin/embedocs"
+    "iflow-mcp_romiluz13-embedocs-mcp": "dist/index.js"
   },
   "scripts": {
     "build": "tsc && mkdir -p dist/web/templates && cp src/web/templates/*.html dist/web/templates/",
